@@ -1,0 +1,65 @@
+name: Sodalite IPA bauen (tvOS, Dolby Vision FEL)
+
+# Startet nur per Hand: Actions → "Sodalite IPA bauen" → Run workflow
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    # GitHubs Mac mit Xcode 27 (das Projekt braucht Xcode 27)
+    runs-on: xcode-27
+    timeout-minutes: 90
+    steps:
+      - name: Code holen
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Xcode-Version anzeigen
+        run: xcodebuild -version
+
+      - name: XcodeGen installieren
+        run: brew install xcodegen
+
+      - name: Anpassungen (FEL an, iCloud/Push/Multicast aus)
+        run: |
+          # Trait sicherstellen
+          grep -q 'DualLayerDolbyVision' project.yml || perl -pi -e 's/traits: \[/traits: [DualLayerDolbyVision, /' project.yml
+          # Schritt 3: volles FEL-Bild anfordern
+          grep -q 'preferDualLayerDolbyVision: true' Sodalite/Player/PlayerViewModel.swift || \
+            perl -0pi -e 's/(preferHDR10PlusOverForcedDolbyVision: preferences\.preferHDR10PlusOverForcedDolbyVision,\n)(\s*)/$1$2preferDualLayerDolbyVision: true,\n$2/' Sodalite/Player/PlayerViewModel.swift
+          # Rechte, die eine normale Apple ID nicht hat, entfernen
+          perl -0pi -e 's/\t<key>aps-environment<\/key>.*?<key>com.apple.developer.networking.multicast<\/key>\n\t<true\/>\n//s' SupportingFiles/Sodalite.entitlements
+          # iCloud-Sync auf tvOS abschalten (sonst Absturz ohne iCloud-Recht)
+          perl -0pi -e 's/(isEntitledForCloudKit: Bool = \{.*?#else\n\s*return )true/${1}false/s' Sodalite/Services/CloudSync/CloudSyncService.swift
+          # Kontrolle
+          grep -n 'preferDualLayerDolbyVision: true' Sodalite/Player/PlayerViewModel.swift
+
+      - name: Xcode-Projekt erzeugen
+        run: |
+          ./Scripts/generate-project.sh
+          grep -q 'DualLayerDolbyVision' Sodalite.xcodeproj/project.pbxproj && echo "OK: DualLayerDolbyVision ist aktiv"
+
+      - name: App bauen
+        run: |
+          xcodebuild build \
+            -project Sodalite.xcodeproj \
+            -scheme Sodalite-tvOS \
+            -configuration Release \
+            -destination 'generic/platform=tvOS' \
+            -derivedDataPath build \
+            -skipMacroValidation -skipPackagePluginValidation \
+            -quiet \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: IPA verpacken
+        run: |
+          mkdir Payload
+          cp -R build/Build/Products/Release-appletvos/Sodalite.app Payload/
+          zip -qry Sodalite.ipa Payload
+          ls -lh Sodalite.ipa
+
+      - name: IPA zum Download bereitstellen
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sodalite-ipa
+          path: Sodalite.ipa
+          retention-days: 14
