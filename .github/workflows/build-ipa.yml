@@ -3,6 +3,14 @@ name: Sodalite IPA bauen (tvOS, Dolby Vision FEL)
 # Startet nur per Hand: Actions → "Sodalite IPA bauen" → Run workflow
 on:
   workflow_dispatch:
+    inputs:
+      quelle:
+        description: "Welche Version bauen?"
+        type: choice
+        default: "Mein Fork (stabil)"
+        options:
+          - "Mein Fork (stabil)"
+          - "Original release/1.2 (Testversion)"
 
 jobs:
   build:
@@ -12,6 +20,9 @@ jobs:
     steps:
       - name: Code holen
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.quelle == 'Original release/1.2 (Testversion)' && 'superuser404notfound/Sodalite' || github.repository }}
+          ref: ${{ inputs.quelle == 'Original release/1.2 (Testversion)' && 'release/1.2' || '' }}
 
       - name: Xcode-Version anzeigen
         run: xcodebuild -version
@@ -54,12 +65,21 @@ jobs:
         run: |
           mkdir Payload
           cp -R build/Build/Products/Release-appletvos/Sodalite.app Payload/
-          zip -qry Sodalite.ipa Payload
-          ls -lh Sodalite.ipa
+          # Testversion bekommt einen eigenen Namen auf dem Home-Bildschirm
+          if [ "${{ inputs.quelle }}" = "Original release/1.2 (Testversion)" ]; then
+            /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string 'Sodalite Beta'" Payload/Sodalite.app/Info.plist 2>/dev/null \
+              || /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName 'Sodalite Beta'" Payload/Sodalite.app/Info.plist
+            NAME=Sodalite-Beta
+          else
+            NAME=Sodalite
+          fi
+          zip -qry "$NAME.ipa" Payload
+          echo "IPA_NAME=$NAME" >> "$GITHUB_ENV"
+          ls -lh *.ipa
 
       - name: IPA zum Download bereitstellen
         uses: actions/upload-artifact@v4
         with:
-          name: Sodalite-ipa
-          path: Sodalite.ipa
+          name: ${{ env.IPA_NAME }}-ipa
+          path: ${{ env.IPA_NAME }}.ipa
           retention-days: 14
