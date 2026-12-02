@@ -1,4 +1,4 @@
-name: Sodalite IPA bauen (tvOS, Dolby Vision FEL)
+name: Sodalite IPA bauen + Zoom 2.10/2.20 (tvOS, Dolby Vision FEL)
 
 # Startet nur per Hand: Actions → "Sodalite IPA bauen" → Run workflow
 on:
@@ -7,7 +7,7 @@ on:
       quelle:
         description: "Welche Version bauen?"
         type: choice
-        default: "Mein Fork (stabil)"
+        default: "Original release/1.2 (Testversion)"
         options:
           - "Mein Fork (stabil)"
           - "Original release/1.2 (Testversion)"
@@ -60,6 +60,16 @@ jobs:
           # Kontrolle
           grep -n 'preferDualLayerDolbyVision: true' Sodalite/Player/PlayerViewModel.swift
 
+      - name: Zusätzliche Zoom-Formate 2.10:1 und 2.20:1
+        run: |
+          F=Sodalite/Player/PictureChoice.swift
+          if [ ! -f "$F" ] || ! grep -q 'case auto, r4x3, r185, r200, r239' "$F"; then
+            echo "::error::Zoom-Menü in dieser Version nicht gefunden (gibt es erst ab Sodalite 1.2) oder der Code wurde geändert."; exit 1
+          fi
+          perl -0pi -e 's/case auto, r4x3, r185, r200, r239\n/case auto, r4x3, r185, r200, r210, r220, r239\n/; s/(case \.r200: return 2\.00\n)(\s*)/$1$2case .r210: return 2.10\n$2case .r220: return 2.20\n$2/' "$F"
+          grep -n 'return 2\.' "$F"
+          grep -q 'case .r220: return 2.20' "$F"
+
       - name: Xcode-Projekt erzeugen
         run: |
           ./Scripts/generate-project.sh
@@ -85,9 +95,9 @@ jobs:
           if [ "${{ inputs.quelle }}" = "Original release/1.2 (Testversion)" ]; then
             /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string 'Sodalite Beta'" Payload/Sodalite.app/Info.plist 2>/dev/null \
               || /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName 'Sodalite Beta'" Payload/Sodalite.app/Info.plist
-            NAME=Sodalite-Beta
+            NAME=Sodalite-Beta-Zoom
           else
-            NAME=Sodalite
+            NAME=Sodalite-Zoom
           fi
           zip -qry "$NAME.ipa" Payload
           echo "IPA_NAME=$NAME" >> "$GITHUB_ENV"
